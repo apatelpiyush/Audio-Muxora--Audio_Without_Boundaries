@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>MultiAudio — C++ DSP Console</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <div class="bg-glow bg-glow-a"></div>
+  <div class="bg-glow bg-glow-b"></div>
+
+  <main class="shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <path d="M4 12h2M9 7v10M14 4v16M19 9v6" />
+          </svg>
+        </div>
+        <div>
+          <h1>MultiAudio</h1>
+          <p class="subtitle">C++20 Real-Time DSP · Synced Multi-Device Output</p>
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <span id="status-pill" class="pill pill-idle">
+          <span class="dot"></span>
+          <span id="status-text">Connecting...</span>
+        </span>
+        <button id="refresh-btn" class="icon-btn" title="Refresh audio devices" aria-label="Refresh">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+            <path d="M21 3v6h-6" />
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <div id="alert-banner" class="alert hidden"></div>
+
+    <!-- Master Routing Card -->
+    <section class="panel master-panel">
+      <div class="master-top">
+        <div class="master-info">
+          <span class="eyebrow">Master Bus</span>
+          <h2>Multi-Output Routing</h2>
+          <p id="master-subtitle" class="muted">Captures system audio and fans out through per-device C++ delay lines.</p>
+        </div>
+        <button id="master-toggle" class="power-btn" aria-pressed="false">
+          <span class="power-dot"></span>
+          <span id="master-toggle-label">Start Engine</span>
+        </button>
+      </div>
+
+      <!-- Live Stereo Meter -->
+      <div class="meter-block">
+        <div class="meter-row">
+          <span class="meter-ch">L</span>
+          <div class="meter-track"><div id="meter-l" class="meter-fill"></div><div id="peak-l" class="meter-peak"></div></div>
+        </div>
+        <div class="meter-row">
+          <span class="meter-ch">R</span>
+          <div class="meter-track"><div id="meter-r" class="meter-fill"></div><div id="peak-r" class="meter-peak"></div></div>
+        </div>
+      </div>
+
+      <!-- DSP Telemetry Strip -->
+      <div class="telemetry-strip">
+        <div class="metric"><span class="metric-label">Sample Rate</span><span id="stat-rate" class="metric-val">48 kHz · f32</span></div>
+        <div class="metric"><span class="metric-label">Block</span><span id="stat-block" class="metric-val">256 f</span></div>
+        <div class="metric"><span class="metric-label">Frames</span><span id="stat-frames" class="metric-val">0</span></div>
+        <div class="metric"><span class="metric-label">Underruns</span><span id="stat-underruns" class="metric-val">0</span></div>
+        <div class="metric"><span class="metric-label">Dropped</span><span id="stat-dropped" class="metric-val">0</span></div>
+      </div>
+
+      <!-- Latency Presets & Quick Actions -->
+      <div class="controls-bar">
+        <div id="preset-group" class="segmented" role="group" aria-label="Latency mode"></div>
+        <div class="action-buttons">
+          <button id="select-all-btn" class="btn btn-ghost">Select All</button>
+          <button id="auto-align-btn" class="btn btn-ghost">Auto-Align</button>
+          <button id="ping-btn" class="btn btn-accent">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+              <circle cx="12" cy="12" r="3" />
+              <path d="M19.4 15a8 8 0 0 0 0-6M4.6 9a8 8 0 0 0 0 6" />
+            </svg>
+            Sync Ping
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Devices Section -->
+    <section class="devices-section">
+      <div class="section-head">
+        <h2>Connected Output Devices</h2>
+        <span id="device-count" class="muted mono">0 devices</span>
+      </div>
+      <div id="device-list" class="device-list"></div>
+      <div id="empty-state" class="panel empty-state hidden">
+        <p>No physical audio outputs detected.</p>
+        <p class="muted">Connect Bluetooth headphones, earbuds, USB DAC, or speakers, then click Refresh.</p>
+      </div>
+    </section>
+
+    <footer class="tip-card">
+      <strong>Pro Sync Tip:</strong> Click <em>Auto-Align</em> for codec-based starting delays, hit <em>Sync Ping</em>, and slide the <strong>faster</strong> device's delay right in real time (zero clicks, zero restart!) until the double-tap snaps into one sharp click.
+    </footer>
+  </main>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
