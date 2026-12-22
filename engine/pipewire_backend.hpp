@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "audio_dsp.hpp"
+#include "engine.hpp"
 #include "models.hpp"
 
 namespace multiaudio {
@@ -29,30 +30,30 @@ bool parse_pw_dump_json(const std::string& raw_json, ParsedGraph& out, std::stri
 /// runs every sample through our C++20 DSP pipeline (click-free delay lines,
 /// smoothed gain/mute, soft limiter, sync-ping injection, RMS/peak meters),
 /// and fans out asynchronously via non-blocking pipes to per-device `pw-play` streams.
-class PipeWireEngine {
+class PipeWireEngine : public IAudioEngine {
 public:
     PipeWireEngine();
-    ~PipeWireEngine();
+    ~PipeWireEngine() override;
 
     PipeWireEngine(const PipeWireEngine&) = delete;
     PipeWireEngine& operator=(const PipeWireEngine&) = delete;
 
-    bool refresh_devices();
-    bool start(std::string& err);
-    void stop();
+    bool refresh_devices() override;
+    bool start(std::string& err) override;
+    void stop() override;
 
-    bool set_device_enabled(const std::string& sink_name, bool enabled, std::string& err);
-    void set_device_delay(const std::string& sink_name, int delay_ms);
-    void set_device_volume(const std::string& sink_name, float volume);
-    void set_device_mute(const std::string& sink_name, bool muted);
-    void set_preset(const std::string& preset_key);
-    void select_all();
-    std::map<std::string, int> auto_align_enabled();
-    void trigger_sync_ping();
+    bool set_device_enabled(const std::string& sink_name, bool enabled, std::string& err) override;
+    void set_device_delay(const std::string& sink_name, int delay_ms) override;
+    void set_device_volume(const std::string& sink_name, float volume) override;
+    void set_device_mute(const std::string& sink_name, bool muted) override;
+    void set_preset(const std::string& preset_key) override;
+    void select_all() override;
+    std::map<std::string, int> auto_align_enabled() override;
+    void trigger_sync_ping() override;
 
-    std::string state_json();
-    DspTelemetry telemetry() const;
-    bool is_active() const { return active_.load(std::memory_order_acquire); }
+    std::string state_json() override;
+    DspTelemetry telemetry() const override;
+    bool is_active() const override { return active_.load(std::memory_order_acquire); }
 
 private:
     struct OutputBranch {

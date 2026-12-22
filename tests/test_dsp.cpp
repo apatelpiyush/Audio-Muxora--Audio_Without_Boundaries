@@ -1,13 +1,17 @@
 #include <cassert>
 #include <cmath>
+#include <cstdint>
 #include <iostream>
 #include <string>
 #include <vector>
 
+#include "audio_convert.hpp"
 #include "audio_dsp.hpp"
 #include "json.hpp"
 #include "models.hpp"
+#ifndef _WIN32
 #include "pipewire_backend.hpp"
+#endif
 
 using namespace multiaudio;
 
@@ -75,7 +79,6 @@ static void test_soft_limiter_and_mute_ramp() {
     std::vector<float> in(4096 * 2, 0.5f);
     std::vector<float> out(4096 * 2, 0.0f);
     proc.process_stereo(in.data(), out.data(), 4096);
-    // Smooth fade: early sample still > 0, final sample silenced cleanly.
     assert(out[0] > 0.1f);
     assert(std::fabs(out[(4096 - 1) * 2]) < 1e-4f);
     std::cout << "[PASS] Soft-clip limiter & click-free mute ramp\n";
@@ -93,7 +96,60 @@ static void test_sync_ping_and_level_meter() {
     std::cout << "[PASS] Sync ping generator & stereo RMS/peak meter\n";
 }
 
-static void test_pw_dump_parser_and_auto_align() {
+static void test_pcm_convert_and_resampler() {
+    // Roundtrip Int16 stereo
+    const int16_t pcm16_in[4] = {16384, -16384, 32767, -32768};
+    std::vector<float> stereo;
+    dsp::convert_to_stereo_f32(pcm16_in, dsp::SampleFormat::Int16, 2, 2, stereo);
+    assert(stereo.size() == 4);
+    assert(std::fabs(stereo[0] - 0.5f) < 1e-3f);
+    assert(std::fabs(stereo[1] + 0.5f) < 1e-3f);
+    assert(std::fabs(stereo[2] - 1.0f) < 1e-3f);
+    assert(std::fabs(stereo[3] + 1.0f) < 1e-3f);
+
+    int16_t pcm16_out[4] = {};
+    dsp::convert_from_stereo_f32(stereo.data(), 2, dsp::SampleFormat::Int16, 2, pcm16_out);
+    assert(std::abs(pcm16_out[0] - 16384) <= 2);
+    assert(std::abs(pcm16_out[1] + 16384) <= 2);
+
+    // Mono -> Stereo duplication
+    const float mono[2] = {0.25f, -0.75f};
+    dsp::convert_to_stereo_f32(mono, dsp::SampleFormat::Float32, 1, 2, stereo);
+    assert(stereo[0] == 0.25f && stereo[1] == 0.25f);
+    assert(stereo[2] == -0.75f && stereo[3] == -0.75f);
+
+    // 44.1 kHz -> 48 kHz resampler frame ratio check
+    dsp::StereoResampler rs(44100, 48000);
+    std::vector<float> in44(4410 * 2, 0.0f);
+    for (size_t f = 0; f < 4410; ++f) {
+        const float s = std::sin(2.0f * dsp::kPi * 440.0f * static_cast<float>(f) / 44100.0f);
+        in44[f * 2] = s;
+        in44[f * 2 + 1] = -s;
+    }
+    std::vector<float> out48;
+    rs.process(in44.data(), 4410, out48);
+    const size_t out_frames = out48.size() / 2;
+    assert(out_frames >= 4795 && out_frames <= 4805);
+    assert(std::fabs(out48[100] + out48[101]) < 1e-4f);
+    std::cout << "[PASS] PCM16/mono conversion & 44.1->48 kHz streaming resampler\n";
+}
+
+static void test_auto_align_math() {
+    AudioSink bt;
+    bt.name = "bt";
+    bt.kind = SinkKind::Bluetooth;
+    bt.codec = "aac";
+    AudioSink wired;
+    wired.name = "wired";
+    wired.kind = SinkKind::Wired;
+    auto delays = compute_auto_align_delays({bt, wired});
+    assert(delays["bt"] == 0);
+    assert(delays["wired"] == 170);
+    std::cout << "[PASS] Auto-align latency compensation math\n";
+}
+
+#ifndef _WIN32
+static void test_pw_dump_parser() {
     const std::string sample = R"json([
       {"id":31,"type":"PipeWire:Interface:Metadata","props":{"metadata.name":"default"},
        "metadata":[{"key":"default.audio.sink","value":{"name":"alsa_output.pci-0.analog-stereo"}}]},
@@ -114,19 +170,20 @@ static void test_pw_dump_parser_and_auto_align() {
     assert(graph.sinks[0].estimated_latency_ms() == 180);
     assert(graph.sinks[1].kind == SinkKind::Wired);
     assert(graph.sinks[1].is_default);
-
-    auto delays = compute_auto_align_delays(graph.sinks);
-    assert(delays["bluez_output.AA_BB.1"] == 0);
-    assert(delays["alsa_output.pci-0.analog-stereo"] == 170);
-    std::cout << "[PASS] pw-dump JSON parser & auto-align math\n";
+    std::cout << "[PASS] pw-dump JSON parser\n";
 }
+#endif
 
 int main() {
     test_spsc_ring_buffer();
     test_exact_delay_compensation();
     test_soft_limiter_and_mute_ramp();
     test_sync_ping_and_level_meter();
-    test_pw_dump_parser_and_auto_align();
+    test_pcm_convert_and_resampler();
+    test_auto_align_math();
+#ifndef _WIN32
+    test_pw_dump_parser();
+#endif
     std::cout << "\nAll C++20 DSP & backend tests passed!\n";
     return 0;
 }

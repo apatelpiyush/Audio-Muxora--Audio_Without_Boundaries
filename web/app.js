@@ -6,11 +6,11 @@
   let toastTimer = null;
 
   const ICONS = {
-    bluetooth: `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m7 7 10 10-5 5V2l5 5L7 17"/></svg>`,
-    usb: `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="3" width="12" height="14" rx="2"/><path d="M9 17v4M15 17v4M10 8h4"/></svg>`,
-    hdmi: `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>`,
-    wired: `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3" width="14" height="18" rx="2"/><circle cx="12" cy="14" r="3.5"/><circle cx="12" cy="7" r="1"/></svg>`,
-    unknown: `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg>`,
+    bluetooth: `<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m7 7 10 10-5 5V2l5 5L7 17"/></svg>`,
+    usb: `<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="3" width="12" height="14" rx="2"/><path d="M9 17v4M15 17v4M10 8h4"/></svg>`,
+    hdmi: `<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>`,
+    wired: `<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3" width="14" height="18" rx="2"/><circle cx="12" cy="14" r="3.5"/><circle cx="12" cy="7" r="1"/></svg>`,
+    unknown: `<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg>`,
   };
 
   function showToast(msg) {
@@ -20,6 +20,40 @@
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => el.classList.add("hidden"), 2200);
   }
+
+  /* Navigation (Home / Guide via 3-line menu) */
+  function setMenuOpen(open) {
+    const menu = $("nav-menu");
+    const btn = $("menu-btn");
+    menu.classList.toggle("hidden", !open);
+    btn.setAttribute("aria-expanded", String(open));
+  }
+
+  function showPage(page) {
+    $("page-home").classList.toggle("hidden", page !== "home");
+    $("page-guide").classList.toggle("hidden", page !== "guide");
+    for (const item of document.querySelectorAll(".nav-item")) {
+      item.classList.toggle("active", item.dataset.page === page);
+    }
+    setMenuOpen(false);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  $("menu-btn").addEventListener("click", (e) => {
+    e.stopPropagation();
+    const isHidden = $("nav-menu").classList.contains("hidden");
+    setMenuOpen(isHidden);
+  });
+
+  for (const item of document.querySelectorAll(".nav-item")) {
+    item.addEventListener("click", () => showPage(item.dataset.page));
+  }
+
+  $("back-home-btn").addEventListener("click", () => showPage("home"));
+
+  document.addEventListener("click", (e) => {
+    if (!e.target.closest(".menu-wrap")) setMenuOpen(false);
+  });
 
   async function api(path, method = "POST", body = null) {
     const opts = { method, headers: {} };
@@ -34,7 +68,6 @@
   }
 
   function levelPct(v) {
-    // Soft perceptual curve for meter bars
     return Math.min(100, Math.round(Math.pow(Math.max(0, v), 0.55) * 100));
   }
 
@@ -90,24 +123,26 @@
       <div class="dev-controls">
         <div class="ctrl-row">
           <button class="mute-btn" title="Mute device" aria-label="Mute">
-            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
               <path d="M11 5 6 9H2v6h4l5 4V5z"/><path class="wave" d="M15.5 8.5a5 5 0 0 1 0 7"/>
             </svg>
           </button>
-          <span class="ctrl-label">Volume</span>
+          <span class="ctrl-label">Vol</span>
           <input type="range" class="vol-slider" min="0" max="150" step="1" />
           <span class="val-readout vol-val">100%</span>
         </div>
         <div class="ctrl-row">
-          <span class="ctrl-label" style="margin-left:40px">Delay</span>
+          <span class="ctrl-label" style="margin-left:36px">Delay</span>
           <input type="range" class="delay-slider" min="0" max="500" step="1" />
+          <span class="val-readout delay-val">0 ms</span>
+        </div>
+        <div class="delay-footer">
           <div class="nudge-group">
             <button class="nudge-btn" data-delta="-5">-5</button>
             <button class="nudge-btn" data-delta="-1">-1</button>
             <button class="nudge-btn" data-delta="1">+1</button>
             <button class="nudge-btn" data-delta="5">+5</button>
           </div>
-          <span class="val-readout delay-val">0 ms</span>
         </div>
       </div>
     `;
@@ -133,6 +168,7 @@
     const volVal = card.querySelector(".vol-val");
     volSlider.addEventListener("pointerdown", () => { draggingKey = `vol:${dev.name}`; });
     volSlider.addEventListener("pointerup", () => { draggingKey = null; });
+    volSlider.addEventListener("pointercancel", () => { draggingKey = null; });
     volSlider.addEventListener("input", () => {
       const pct = Number(volSlider.value);
       volVal.textContent = `${pct}%`;
@@ -143,10 +179,10 @@
     const delayVal = card.querySelector(".delay-val");
     delaySlider.addEventListener("pointerdown", () => { draggingKey = `delay:${dev.name}`; });
     delaySlider.addEventListener("pointerup", () => { draggingKey = null; });
+    delaySlider.addEventListener("pointercancel", () => { draggingKey = null; });
     delaySlider.addEventListener("input", () => {
       const ms = Number(delaySlider.value);
       delayVal.textContent = `${ms} ms`;
-      // Instant live update inside C++ DSP — no stream restart!
       api("/api/device/delay", "POST", { name: dev.name, delay_ms: ms });
     });
 
@@ -178,7 +214,7 @@
     addChip(dev.badge, dev.kind === "bluetooth" ? "chip-bt" : "");
     addChip(`Est. ~${dev.estimated_latency_ms} ms`);
     if (dev.streaming) addChip(`Live (+${dev.delay_ms} ms)`, "chip-live");
-    else if (dev.is_default) addChip("System Default");
+    else if (dev.is_default) addChip("Default");
     if (dev.dropped_blocks > 0) addChip(`Drop: ${dev.dropped_blocks}`);
 
     const toggle = card.querySelector(".dev-toggle");
@@ -202,22 +238,12 @@
 
   function render(state) {
     latestState = state;
-    const pill = $("status-pill");
-    const statusText = $("status-text");
     const alert = $("alert-banner");
 
     if (!state.available) {
-      pill.className = "pill pill-offline";
-      statusText.textContent = "PipeWire Offline";
-      alert.textContent = `PipeWire unavailable: ${state.message}. Run this binary inside your Ubuntu desktop session to route live audio.`;
+      alert.textContent = `Audio backend unavailable: ${state.message}. Run Audio-Muxora inside your desktop session to route live audio.`;
       alert.classList.remove("hidden");
-    } else if (state.active) {
-      pill.className = "pill pill-live";
-      statusText.textContent = "Engine Live";
-      alert.classList.add("hidden");
     } else {
-      pill.className = "pill pill-idle";
-      statusText.textContent = "Ready";
       alert.classList.add("hidden");
     }
 
@@ -225,9 +251,11 @@
     masterBtn.classList.toggle("active", state.active);
     masterBtn.setAttribute("aria-pressed", String(state.active));
     masterBtn.disabled = !state.available && !state.active;
-    $("master-toggle-label").textContent = state.active ? "Stop Engine" : "Start Engine";
+    $("master-toggle-label").textContent = state.active ? "Stop Muxing" : "Start Muxing";
+    $("master-subtitle").textContent = state.active && state.message
+      ? state.message
+      : "Play sound through all your selected speakers and headphones together.";
 
-    // Meter + telemetry
     const t = state.telemetry || {};
     $("meter-l").style.width = `${levelPct(t.rms_l || 0)}%`;
     $("meter-r").style.width = `${levelPct(t.rms_r || 0)}%`;
@@ -241,15 +269,18 @@
 
     renderPresets(state);
 
-    // Devices reconciliation
     const list = $("device-list");
     const devices = state.devices || [];
     $("device-count").textContent = `${devices.length} device${devices.length === 1 ? "" : "s"}`;
     $("empty-state").classList.toggle("hidden", devices.length > 0);
 
     const alive = new Set(devices.map((d) => d.name));
-    for (const card of Array.from(list.children)) {
-      if (!alive.has(card.dataset.name)) card.remove();
+    for (const child of Array.from(list.children)) {
+      if (child.classList.contains("device-placeholder")) {
+        child.remove();
+        continue;
+      }
+      if (!alive.has(child.dataset.name)) child.remove();
     }
     const existing = new Map(Array.from(list.children).map((c) => [c.dataset.name, c]));
     for (const dev of devices) {
@@ -260,6 +291,13 @@
       }
       updateDeviceCard(card, dev);
     }
+    // Keep the 2-column table visually balanced when device count is odd.
+    if (devices.length > 0 && devices.length % 2 === 1) {
+      const ph = document.createElement("div");
+      ph.className = "device-placeholder";
+      ph.textContent = "Connect another output device to fill this slot";
+      list.appendChild(ph);
+    }
   }
 
   async function poll() {
@@ -267,8 +305,9 @@
       const state = await api("/api/state", "GET");
       render(state);
     } catch {
-      $("status-pill").className = "pill pill-offline";
-      $("status-text").textContent = "Disconnected";
+      const alert = $("alert-banner");
+      alert.textContent = "Disconnected from Audio-Muxora engine. Make sure it is running.";
+      alert.classList.remove("hidden");
     }
   }
 
@@ -277,7 +316,7 @@
       const endpoint = latestState && latestState.active ? "/api/stop" : "/api/start";
       const next = await api(endpoint, "POST");
       render(next);
-      showToast(next.active ? "C++ DSP engine streaming" : "Stopped — default output restored");
+      showToast(next.active ? "Muxing started" : "Muxing stopped — default output restored");
     } catch (err) {
       showToast(err.message);
     }
@@ -310,7 +349,7 @@
 
   $("ping-btn").addEventListener("click", async () => {
     await api("/api/ping", "POST");
-    showToast("Sync ping injected into DSP bus");
+    showToast("Sync ping played");
   });
 
   poll();

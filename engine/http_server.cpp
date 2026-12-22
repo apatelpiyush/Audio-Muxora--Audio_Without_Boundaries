@@ -1,20 +1,56 @@
 #include "http_server.hpp"
 
-#include <arpa/inet.h>
+#include <algorithm>
 #include <cerrno>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
-#include <netinet/in.h>
 #include <sstream>
+#include <thread>
+
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#pragma comment(lib, "ws2_32.lib")
+using SocketHandle = SOCKET;
+constexpr SocketHandle kInvalidSocket = INVALID_SOCKET;
+inline int close_socket(SocketHandle s) { return closesocket(s); }
+constexpr int kSendFlags = 0;
+#else
+#include <arpa/inet.h>
+#include <netinet/in.h>
 #include <sys/socket.h>
 #include <sys/time.h>
-#include <thread>
 #include <unistd.h>
+using SocketHandle = int;
+constexpr SocketHandle kInvalidSocket = -1;
+inline int close_socket(SocketHandle s) { return close(s); }
+constexpr int kSendFlags = MSG_NOSIGNAL;
+#endif
 
 #include "json.hpp"
 
 namespace multiaudio {
 namespace {
+
+#ifdef _WIN32
+struct WinsockGuard {
+    bool ok = false;
+    WinsockGuard() {
+        WSADATA wsa{};
+        ok = (WSAStartup(MAKEWORD(2, 2), &wsa) == 0);
+    }
+    ~WinsockGuard() {
+        if (ok) WSACleanup();
+    }
+};
+#endif
 
 std::string status_text(int code) {
     switch (code) {
@@ -29,19 +65,22 @@ std::string status_text(int code) {
     }
 }
 
-void send_all(int fd, const std::string& data) {
+void send_all(SocketHandle fd, const std::string& data) {
     size_t sent = 0;
     while (sent < data.size()) {
-        ssize_t n = send(fd, data.data() + sent, data.size() - sent, MSG_NOSIGNAL);
+        int chunk = static_cast<int>(std::min<size_t>(data.size() - sent, 65536));
+        auto n = send(fd, data.data() + sent, chunk, kSendFlags);
         if (n <= 0) {
+#ifndef _WIN32
             if (n < 0 && errno == EINTR) continue;
+#endif
             break;
         }
         sent += static_cast<size_t>(n);
     }
 }
 
-void send_http_response(int fd, int status, const std::string& content_type, const std::string& body) {
+void send_http_response(SocketHandle fd, int status, const std::string& content_type, const std::string& body) {
     std::ostringstream oss;
     oss << "HTTP/1.1 " << status << " " << status_text(status) << "\r\n"
         << "Content-Type: " << content_type << "\r\n"
@@ -75,13 +114,14 @@ std::string err_json(const std::string& msg) {
 bool safe_relative_path(const std::string& path) {
     if (path.empty() || path[0] != '/') return false;
     if (path.find("..") != std::string::npos) return false;
+    if (path.find('\\') != std::string::npos) return false;
     if (path.find('\0') != std::string::npos) return false;
     return true;
 }
 
 } // namespace
 
-HttpServer::HttpServer(PipeWireEngine& engine, std::string web_root, std::string host, int port)
+HttpServer::HttpServer(IAudioEngine& engine, std::string web_root, std::string host, int port)
     : engine_(engine), web_root_(std::move(web_root)), host_(std::move(host)), port_(port) {}
 
 HttpServer::~HttpServer() {
@@ -103,50 +143,65 @@ std::string HttpServer::mime_type(const std::string& path) {
 }
 
 bool HttpServer::start(std::string& err) {
-    listen_fd_ = socket(AF_INET, SOCK_STREAM, 0);
-    if (listen_fd_ < 0) {
-        err = "socket() failed: " + std::string(std::strerror(errno));
+#ifdef _WIN32
+    static WinsockGuard wsa_guard;
+    if (!wsa_guard.ok) {
+        err = "WSAStartup failed";
         return false;
     }
+#endif
+
+    SocketHandle sock = socket(AF_INET, SOCK_STREAM, 0);
+    if (sock == kInvalidSocket) {
+        err = "socket() failed";
+        return false;
+    }
+    listen_fd_ = static_cast<intptr_t>(sock);
 
     int opt = 1;
-    setsockopt(listen_fd_, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt));
+    setsockopt(sock, SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<const char*>(&opt), sizeof(opt));
 
     sockaddr_in addr{};
     addr.sin_family = AF_INET;
     addr.sin_port = htons(static_cast<uint16_t>(port_));
     if (inet_pton(AF_INET, host_.c_str(), &addr.sin_addr) != 1) {
-        close(listen_fd_);
+        close_socket(sock);
         listen_fd_ = -1;
         err = "Invalid bind host: " + host_;
         return false;
     }
 
-    if (bind(listen_fd_, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != 0) {
-        close(listen_fd_);
+    if (bind(sock, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != 0) {
+        close_socket(sock);
         listen_fd_ = -1;
-        err = "bind(" + host_ + ":" + std::to_string(port_) + ") failed: " + std::strerror(errno);
+        err = "bind(" + host_ + ":" + std::to_string(port_) + ") failed";
         return false;
     }
 
-    if (listen(listen_fd_, 32) != 0) {
-        close(listen_fd_);
+    if (listen(sock, 32) != 0) {
+        close_socket(sock);
         listen_fd_ = -1;
-        err = "listen() failed: " + std::string(std::strerror(errno));
+        err = "listen() failed";
         return false;
     }
 
     running_.store(true);
     while (running_.load()) {
         sockaddr_in client_addr{};
+#ifdef _WIN32
+        int client_len = sizeof(client_addr);
+#else
         socklen_t client_len = sizeof(client_addr);
-        int client_fd = accept(listen_fd_, reinterpret_cast<sockaddr*>(&client_addr), &client_len);
-        if (client_fd < 0) {
+#endif
+        SocketHandle client_fd = accept(sock, reinterpret_cast<sockaddr*>(&client_addr), &client_len);
+        if (client_fd == kInvalidSocket) {
+#ifndef _WIN32
             if (errno == EINTR) continue;
+#endif
             if (!running_.load()) break;
             continue;
         }
-        std::thread(&HttpServer::handle_client, this, client_fd).detach();
+        std::thread(&HttpServer::handle_client, this, static_cast<intptr_t>(client_fd)).detach();
     }
     return true;
 }
@@ -154,15 +209,26 @@ bool HttpServer::start(std::string& err) {
 void HttpServer::stop() {
     if (!running_.exchange(false)) return;
     if (listen_fd_ >= 0) {
-        shutdown(listen_fd_, SHUT_RDWR);
-        close(listen_fd_);
+        auto sock = static_cast<SocketHandle>(listen_fd_);
+#ifdef _WIN32
+        shutdown(sock, SD_BOTH);
+#else
+        shutdown(sock, SHUT_RDWR);
+#endif
+        close_socket(sock);
         listen_fd_ = -1;
     }
 }
 
-void HttpServer::handle_client(int client_fd) {
+void HttpServer::handle_client(intptr_t raw_fd) {
+    auto client_fd = static_cast<SocketHandle>(raw_fd);
+#ifdef _WIN32
+    DWORD tv_ms = 3000;
+    setsockopt(client_fd, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&tv_ms), sizeof(tv_ms));
+#else
     timeval tv{3, 0};
     setsockopt(client_fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+#endif
 
     std::string req;
     req.reserve(2048);
@@ -171,7 +237,7 @@ void HttpServer::handle_client(int client_fd) {
     size_t content_length = 0;
 
     while (req.size() < 65536) {
-        ssize_t n = recv(client_fd, buf, sizeof(buf), 0);
+        auto n = recv(client_fd, buf, sizeof(buf), 0);
         if (n <= 0) break;
         req.append(buf, static_cast<size_t>(n));
         if (header_end == std::string::npos) {
@@ -193,7 +259,7 @@ void HttpServer::handle_client(int client_fd) {
     }
 
     if (header_end == std::string::npos) {
-        close(client_fd);
+        close_socket(client_fd);
         return;
     }
 
@@ -213,20 +279,20 @@ void HttpServer::handle_client(int client_fd) {
         int status = 200;
         std::string resp = handle_api(method, path, body, status);
         send_http_response(client_fd, status, "application/json; charset=utf-8", resp);
-        close(client_fd);
+        close_socket(client_fd);
         return;
     }
 
     if (method != "GET" && method != "HEAD") {
         send_http_response(client_fd, 405, "text/plain", "Method Not Allowed");
-        close(client_fd);
+        close_socket(client_fd);
         return;
     }
 
     if (path == "/") path = "/index.html";
     if (!safe_relative_path(path)) {
         send_http_response(client_fd, 403, "text/plain", "Forbidden");
-        close(client_fd);
+        close_socket(client_fd);
         return;
     }
 
@@ -234,16 +300,15 @@ void HttpServer::handle_client(int client_fd) {
     std::string content = read_file(web_root_ + path, ok);
     if (!ok) {
         send_http_response(client_fd, 404, "text/plain", "Not Found");
-        close(client_fd);
+        close_socket(client_fd);
         return;
     }
     send_http_response(client_fd, 200, mime_type(path), method == "HEAD" ? "" : content);
-    close(client_fd);
+    close_socket(client_fd);
 }
 
 std::string HttpServer::handle_api(const std::string& method, const std::string& path, const std::string& body, int& status) {
     if (path == "/api/state" && method == "GET") {
-        // Refresh gently only when requested explicitly or via /api/refresh to keep polling ultra-fast.
         return engine_.state_json();
     }
     if (path == "/api/refresh" && method == "POST") {

@@ -1,3 +1,5 @@
+#ifndef _WIN32
+
 #include "pipewire_backend.hpp"
 
 #include <algorithm>
@@ -910,3 +912,5 @@ std::string PipeWireEngine::state_json() {
 }
 
 } // namespace multiaudio
+
+#endif // !_WIN32

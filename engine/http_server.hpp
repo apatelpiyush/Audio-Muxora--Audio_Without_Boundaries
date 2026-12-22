@@ -1,15 +1,16 @@
 #pragma once
 
 #include <atomic>
+#include <cstdint>
 #include <string>
 
-#include "pipewire_backend.hpp"
+#include "engine.hpp"
 
 namespace multiaudio {
 
 class HttpServer {
 public:
-    HttpServer(PipeWireEngine& engine, std::string web_root, std::string host = "127.0.0.1", int port = 8787);
+    HttpServer(IAudioEngine& engine, std::string web_root, std::string host = "127.0.0.1", int port = 8787);
     ~HttpServer();
 
     bool start(std::string& err);
@@ -18,15 +19,15 @@ public:
     const std::string& host() const { return host_; }
 
 private:
-    void handle_client(int client_fd);
+    void handle_client(intptr_t client_fd);
     std::string handle_api(const std::string& method, const std::string& path, const std::string& body, int& status);
     static std::string mime_type(const std::string& path);
 
-    PipeWireEngine& engine_;
+    IAudioEngine& engine_;
     std::string web_root_;
     std::string host_;
     int port_;
-    int listen_fd_ = -1;
+    intptr_t listen_fd_ = -1;
     std::atomic<bool> running_{false};
 };
 

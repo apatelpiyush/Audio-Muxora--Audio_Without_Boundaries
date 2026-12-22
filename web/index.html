@@ -3,111 +3,194 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>MultiAudio — C++ DSP Console</title>
+  <title>Audio-Muxora</title>
   <link rel="stylesheet" href="/style.css" />
 </head>
 <body>
-  <div class="bg-glow bg-glow-a"></div>
-  <div class="bg-glow bg-glow-b"></div>
+  <div class="bg-canvas" aria-hidden="true"></div>
 
   <main class="shell">
     <header class="topbar">
       <div class="brand">
         <div class="brand-mark" aria-hidden="true">
-          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
             <path d="M4 12h2M9 7v10M14 4v16M19 9v6" />
           </svg>
         </div>
-        <div>
-          <h1>MultiAudio</h1>
-          <p class="subtitle">C++20 Real-Time DSP · Synced Multi-Device Output</p>
-        </div>
+        <h1>Audio-Muxora</h1>
       </div>
 
       <div class="topbar-right">
-        <span id="status-pill" class="pill pill-idle">
-          <span class="dot"></span>
-          <span id="status-text">Connecting...</span>
-        </span>
         <button id="refresh-btn" class="icon-btn" title="Refresh audio devices" aria-label="Refresh">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M21 12a9 9 0 1 1-2.64-6.36" />
             <path d="M21 3v6h-6" />
           </svg>
         </button>
+
+        <div class="menu-wrap">
+          <button id="menu-btn" class="icon-btn" title="Menu" aria-label="Open menu" aria-expanded="false" aria-controls="nav-menu">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+              <path d="M4 7h16M4 12h16M4 17h16" />
+            </svg>
+          </button>
+          <nav id="nav-menu" class="nav-dropdown hidden" aria-label="Primary navigation">
+            <button class="nav-item active" data-page="home">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="m3 10.5 9-7.5 9 7.5" />
+                <path d="M5 9.5V20h14V9.5" />
+              </svg>
+              Home
+            </button>
+            <button class="nav-item" data-page="guide">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
+                <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
+              </svg>
+              Guide
+            </button>
+          </nav>
+        </div>
       </div>
     </header>
 
     <div id="alert-banner" class="alert hidden"></div>
 
-    <!-- Master Routing Card -->
-    <section class="panel master-panel">
-      <div class="master-top">
-        <div class="master-info">
-          <span class="eyebrow">Master Bus</span>
-          <h2>Multi-Output Routing</h2>
-          <p id="master-subtitle" class="muted">Captures system audio and fans out through per-device C++ delay lines.</p>
-        </div>
-        <button id="master-toggle" class="power-btn" aria-pressed="false">
-          <span class="power-dot"></span>
-          <span id="master-toggle-label">Start Engine</span>
-        </button>
-      </div>
-
-      <!-- Live Stereo Meter -->
-      <div class="meter-block">
-        <div class="meter-row">
-          <span class="meter-ch">L</span>
-          <div class="meter-track"><div id="meter-l" class="meter-fill"></div><div id="peak-l" class="meter-peak"></div></div>
-        </div>
-        <div class="meter-row">
-          <span class="meter-ch">R</span>
-          <div class="meter-track"><div id="meter-r" class="meter-fill"></div><div id="peak-r" class="meter-peak"></div></div>
-        </div>
-      </div>
-
-      <!-- DSP Telemetry Strip -->
-      <div class="telemetry-strip">
-        <div class="metric"><span class="metric-label">Sample Rate</span><span id="stat-rate" class="metric-val">48 kHz · f32</span></div>
-        <div class="metric"><span class="metric-label">Block</span><span id="stat-block" class="metric-val">256 f</span></div>
-        <div class="metric"><span class="metric-label">Frames</span><span id="stat-frames" class="metric-val">0</span></div>
-        <div class="metric"><span class="metric-label">Underruns</span><span id="stat-underruns" class="metric-val">0</span></div>
-        <div class="metric"><span class="metric-label">Dropped</span><span id="stat-dropped" class="metric-val">0</span></div>
-      </div>
-
-      <!-- Latency Presets & Quick Actions -->
-      <div class="controls-bar">
-        <div id="preset-group" class="segmented" role="group" aria-label="Latency mode"></div>
-        <div class="action-buttons">
-          <button id="select-all-btn" class="btn btn-ghost">Select All</button>
-          <button id="auto-align-btn" class="btn btn-ghost">Auto-Align</button>
-          <button id="ping-btn" class="btn btn-accent">
-            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-              <circle cx="12" cy="12" r="3" />
-              <path d="M19.4 15a8 8 0 0 0 0-6M4.6 9a8 8 0 0 0 0 6" />
-            </svg>
-            Sync Ping
+    <!-- HOME PAGE -->
+    <div id="page-home" class="page-view">
+      <!-- Master Routing Card -->
+      <section class="panel master-panel">
+        <div class="master-top">
+          <div class="master-info">
+            <span class="eyebrow">Master Bus</span>
+            <h2>Multi-Output Routing</h2>
+            <p id="master-subtitle" class="muted">Play sound through all your selected speakers and headphones together.</p>
+          </div>
+          <button id="master-toggle" class="power-btn" aria-pressed="false">
+            <span class="power-dot"></span>
+            <span id="master-toggle-label">Start Muxing</span>
           </button>
         </div>
-      </div>
-    </section>
 
-    <!-- Devices Section -->
-    <section class="devices-section">
-      <div class="section-head">
-        <h2>Connected Output Devices</h2>
-        <span id="device-count" class="muted mono">0 devices</span>
-      </div>
-      <div id="device-list" class="device-list"></div>
-      <div id="empty-state" class="panel empty-state hidden">
-        <p>No physical audio outputs detected.</p>
-        <p class="muted">Connect Bluetooth headphones, earbuds, USB DAC, or speakers, then click Refresh.</p>
-      </div>
-    </section>
+        <!-- Live Stereo Meter -->
+        <div class="meter-block">
+          <div class="meter-row">
+            <span class="meter-ch">L</span>
+            <div class="meter-track"><div id="meter-l" class="meter-fill"></div><div id="peak-l" class="meter-peak"></div></div>
+          </div>
+          <div class="meter-row">
+            <span class="meter-ch">R</span>
+            <div class="meter-track"><div id="meter-r" class="meter-fill"></div><div id="peak-r" class="meter-peak"></div></div>
+          </div>
+        </div>
 
-    <footer class="tip-card">
-      <strong>Pro Sync Tip:</strong> Click <em>Auto-Align</em> for codec-based starting delays, hit <em>Sync Ping</em>, and slide the <strong>faster</strong> device's delay right in real time (zero clicks, zero restart!) until the double-tap snaps into one sharp click.
-    </footer>
+        <!-- DSP Telemetry Strip -->
+        <div class="telemetry-strip">
+          <div class="metric"><span class="metric-label">Sample Rate</span><span id="stat-rate" class="metric-val">48 kHz · f32</span></div>
+          <div class="metric"><span class="metric-label">Block</span><span id="stat-block" class="metric-val">256 f</span></div>
+          <div class="metric"><span class="metric-label">Frames</span><span id="stat-frames" class="metric-val">0</span></div>
+          <div class="metric"><span class="metric-label">Underruns</span><span id="stat-underruns" class="metric-val">0</span></div>
+          <div class="metric"><span class="metric-label">Dropped</span><span id="stat-dropped" class="metric-val">0</span></div>
+        </div>
+
+        <!-- Latency Presets & Quick Actions -->
+        <div class="controls-bar">
+          <div id="preset-group" class="segmented" role="group" aria-label="Latency mode"></div>
+          <div class="action-buttons">
+            <button id="select-all-btn" class="btn btn-ghost">Select All</button>
+            <button id="auto-align-btn" class="btn btn-ghost">Auto-Align</button>
+            <button id="ping-btn" class="btn btn-accent">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                <circle cx="12" cy="12" r="3" />
+                <path d="M19.4 15a8 8 0 0 0 0-6M4.6 9a8 8 0 0 0 0 6" />
+              </svg>
+              Sync Ping
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Devices Table (2-column, auto-expanding rows) -->
+      <section class="device-table">
+        <div class="table-header">
+          <h2>Connected Output Devices</h2>
+          <span id="device-count" class="muted mono">0 devices</span>
+        </div>
+        <div id="device-list" class="device-grid"></div>
+        <div id="empty-state" class="empty-state hidden">
+          <p>No physical audio outputs detected.</p>
+          <p class="muted">Connect Bluetooth headphones, earbuds, USB DAC, or speakers, then click Refresh.</p>
+        </div>
+      </section>
+    </div>
+
+    <!-- GUIDE PAGE -->
+    <div id="page-guide" class="page-view hidden">
+      <section class="panel guide-intro">
+        <div class="guide-intro-head">
+          <div>
+            <span class="eyebrow">Quick Guide</span>
+            <h2>How Audio-Muxora Works</h2>
+            <p class="muted">Everything you need to play audio across multiple speakers and headphones in sync — no audio degree needed.</p>
+          </div>
+          <button id="back-home-btn" class="btn btn-ghost">Back to Home</button>
+        </div>
+      </section>
+
+      <div class="guide-grid">
+        <article class="panel guide-card">
+          <h3>1. How to Use (3 Steps)</h3>
+          <ol class="guide-list">
+            <li>Turn <strong>ON</strong> the switches for every speaker or headphone you want to use.</li>
+            <li>Click <strong>Start Muxing</strong> at the top.</li>
+            <li>Play any music or video. If you hear an echo, hit <strong>Auto-Align</strong> and then <strong>Sync Ping</strong> to fine-tune.</li>
+          </ol>
+        </article>
+
+        <article class="panel guide-card">
+          <h3>2. Auto-Align</h3>
+          <p>Bluetooth naturally takes longer (~130–190 ms) than wired speakers (~10 ms). Since Bluetooth can't play earlier, <strong>Auto-Align</strong> holds back the faster device(s) so everything hits your ears together.</p>
+          <p class="guide-note">It's a smart starting guess based on each device's codec.</p>
+        </article>
+
+        <article class="panel guide-card">
+          <h3>3. Sync Ping</h3>
+          <p>Plays <strong>3 sharp clicks</strong> to all enabled devices at the exact same moment so you can easily hear any offset.</p>
+          <ul class="guide-list">
+            <li><strong>Double click ("ta-ta")</strong> → nudge the faster device's <strong>Delay</strong> slider.</li>
+            <li><strong>Single crisp click ("tick")</strong> → locked in sync.</li>
+          </ul>
+        </article>
+
+        <article class="panel guide-card">
+          <h3>4. Latency Modes</h3>
+          <ul class="guide-list">
+            <li><strong>Ultra-Low:</strong> Fastest (~10 ms). Best for wired/USB; can crackle on Bluetooth.</li>
+            <li><strong>Low:</strong> Great everyday default (~20 ms) for mixed setups.</li>
+            <li><strong>Balanced:</strong> Smoother cushion (~40 ms) for 2 Bluetooth devices at once.</li>
+            <li><strong>Auto:</strong> Lets your system pick the safest buffer automatically.</li>
+          </ul>
+        </article>
+
+        <article class="panel guide-card">
+          <h3>5. Volume, Mute &amp; Delay</h3>
+          <ul class="guide-list">
+            <li><strong>Volume:</strong> Adjust each device independently (0–150%, with built-in protection against harsh clipping).</li>
+            <li><strong>Mute:</strong> Silence one device without disconnecting it.</li>
+            <li><strong>Delay (-5 / -1 / +1 / +5 ms):</strong> Updates live with no restart or pop.</li>
+          </ul>
+        </article>
+
+        <article class="panel guide-card">
+          <h3>6. Connecting 3+ Devices</h3>
+          <p>Most laptop Bluetooth chips allow only <strong>2 Bluetooth audio devices</strong> at a time. To go further:</p>
+          <ul class="guide-list">
+            <li>Mix 2 Bluetooth devices with wired, USB, or HDMI speakers right away.</li>
+            <li>Or plug in a second cheap USB Bluetooth dongle to double your Bluetooth limit.</li>
+          </ul>
+        </article>
+      </div>
+    </div>
   </main>
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
