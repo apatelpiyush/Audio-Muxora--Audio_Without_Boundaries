@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/logo.svg" alt="Audio-Muxora logo" width="96" height="96" />
+  <img src="assets/logo.png" alt="Audio-Muxora logo" width="96" height="96" />
 </p>
 
 <h1 align="center">Audio-Muxora — Audio Without Boundaries</h1>
