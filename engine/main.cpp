@@ -13,6 +13,10 @@
 
 #ifdef _WIN32
 #include "wasapi_backend.hpp"
+#ifdef AUDIO_MUXORA_DESKTOP_APP
+#include <windows.h>
+#include "desktop_app_win.hpp"
+#endif
 #else
 #include "pipewire_backend.hpp"
 #endif
@@ -44,6 +48,7 @@ int main(int argc, char** argv) {
     int port = 8787;
     std::string web_root;
     bool open_browser = false;
+    bool server_only = false;
 
     for (int i = 1; i < argc; ++i) {
         std::string arg = argv[i];
@@ -53,12 +58,15 @@ int main(int argc, char** argv) {
             host = argv[++i];
         } else if (arg == "--web-root" && i + 1 < argc) {
             web_root = argv[++i];
-        } else if (arg == "--open") {
+        } else if (arg == "--open" || arg == "--browser") {
             open_browser = true;
+            server_only = true;
+        } else if (arg == "--server" || arg == "--headless") {
+            server_only = true;
         } else if (arg == "--help" || arg == "-h") {
             std::cout
-                << "Audio-Muxora C++20 Engine + HTML/CSS Web UI\n"
-                << "Usage: multiaudio_engine [--host 127.0.0.1] [--port 8787] [--web-root ./web] [--open]\n";
+                << "Audio-Muxora C++20 Engine + Studio UI\n"
+                << "Usage: Audio-Muxora [--host 127.0.0.1] [--port 8787] [--web-root ./web] [--server] [--open]\n";
             return 0;
         }
     }
@@ -104,6 +112,79 @@ int main(int argc, char** argv) {
             }
         }
     });
+
+#if defined(_WIN32) && defined(AUDIO_MUXORA_DESKTOP_APP)
+    if (!server_only) {
+        std::atomic<bool> server_failed{false};
+        std::string server_err;
+        std::atomic<bool> server_exited{false};
+
+        // Try preferred port first, fall back to OS-assigned free port if busy.
+        std::unique_ptr<multiaudio::HttpServer> active_server;
+        auto try_start_server = [&](int try_port) -> std::thread {
+            active_server = std::make_unique<multiaudio::HttpServer>(*engine, web_root, host, try_port);
+            g_server = active_server.get();
+            server_failed.store(false);
+            server_exited.store(false);
+            server_err.clear();
+            return std::thread([&]() {
+                std::string local_err;
+                if (!active_server->start(local_err)) {
+                    server_err = local_err;
+                    server_failed.store(true);
+                }
+                server_exited.store(true);
+            });
+        };
+
+        std::thread server_thread = try_start_server(port);
+        for (int i = 0; i < 60 && !active_server->is_running() && !server_failed.load(); ++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        }
+
+        if (server_failed.load() && port != 0) {
+            if (server_thread.joinable()) server_thread.join();
+            server_thread = try_start_server(0);
+            for (int i = 0; i < 60 && !active_server->is_running() && !server_failed.load(); ++i) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            }
+        }
+
+        if (server_failed.load() || !active_server->is_running()) {
+            if (server_thread.joinable()) server_thread.join();
+            g_server = nullptr;
+            refresh_running.store(false);
+            refresher.join();
+            engine->stop();
+            std::wstring msg = L"Audio-Muxora failed to start its local engine server.\n\n"
+                + std::wstring(server_err.begin(), server_err.end());
+            MessageBoxW(nullptr, msg.c_str(), L"Audio-Muxora", MB_ICONERROR | MB_OK);
+            return 1;
+        }
+
+        const std::string desktop_url = "http://" + host + ":" + std::to_string(active_server->port());
+        std::string wv_err;
+        const bool wv_ok = multiaudio::run_desktop_window(desktop_url, wv_err);
+
+        active_server->stop();
+        if (server_thread.joinable()) server_thread.join();
+        g_server = nullptr;
+        refresh_running.store(false);
+        refresher.join();
+        engine->stop();
+
+        if (!wv_ok) {
+            std::wstring msg = L"Could not open the WebView2 desktop window.\n\n"
+                + std::wstring(wv_err.begin(), wv_err.end())
+                + L"\n\nInstall Microsoft Edge WebView2 Runtime, or run Audio-Muxora.exe --open to use your browser.";
+            MessageBoxW(nullptr, msg.c_str(), L"Audio-Muxora", MB_ICONERROR | MB_OK);
+            return 1;
+        }
+        return 0;
+    }
+#else
+    (void)server_only;
+#endif
 
     const std::string url = "http://" + host + ":" + std::to_string(port);
     std::cout << "Audio-Muxora C++20 Engine running (" << platform_name << ")\n"

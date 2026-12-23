@@ -15,7 +15,8 @@ public:
 
     bool start(std::string& err);
     void stop();
-    int port() const { return port_; }
+    int port() const { return bound_port_.load(); }
+    bool is_running() const { return running_.load(); }
     const std::string& host() const { return host_; }
 
 private:
@@ -27,6 +28,7 @@ private:
     std::string web_root_;
     std::string host_;
     int port_;
+    std::atomic<int> bound_port_{0};
     intptr_t listen_fd_ = -1;
     std::atomic<bool> running_{false};
 };

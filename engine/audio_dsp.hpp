@@ -218,7 +218,7 @@ public:
     }
 
     bool is_playing() const {
-        return active_;
+        return active_ || pending_trigger_.load(std::memory_order_acquire);
     }
 
     void mix_into_stereo(float* interleaved, size_t frames) {

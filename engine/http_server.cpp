@@ -17,7 +17,9 @@
 #endif
 #include <winsock2.h>
 #include <ws2tcpip.h>
+#ifdef _MSC_VER
 #pragma comment(lib, "ws2_32.lib")
+#endif
 using SocketHandle = SOCKET;
 constexpr SocketHandle kInvalidSocket = INVALID_SOCKET;
 inline int close_socket(SocketHandle s) { return closesocket(s); }
@@ -35,6 +37,9 @@ constexpr int kSendFlags = MSG_NOSIGNAL;
 #endif
 
 #include "json.hpp"
+#ifdef AUDIO_MUXORA_EMBED_WEB
+#include "embedded_web.hpp"
+#endif
 
 namespace multiaudio {
 namespace {
@@ -185,6 +190,18 @@ bool HttpServer::start(std::string& err) {
         return false;
     }
 
+    sockaddr_in bound{};
+#ifdef _WIN32
+    int bound_len = sizeof(bound);
+#else
+    socklen_t bound_len = sizeof(bound);
+#endif
+    if (getsockname(sock, reinterpret_cast<sockaddr*>(&bound), &bound_len) == 0) {
+        bound_port_.store(static_cast<int>(ntohs(bound.sin_port)));
+    } else {
+        bound_port_.store(port_);
+    }
+
     running_.store(true);
     while (running_.load()) {
         sockaddr_in client_addr{};
@@ -295,6 +312,17 @@ void HttpServer::handle_client(intptr_t raw_fd) {
         close_socket(client_fd);
         return;
     }
+
+#ifdef AUDIO_MUXORA_EMBED_WEB
+    const char* embedded_data = nullptr;
+    size_t embedded_size = 0;
+    if (embedded::get_web_asset(path, embedded_data, embedded_size)) {
+        std::string body = (method == "HEAD") ? "" : std::string(embedded_data, embedded_size);
+        send_http_response(client_fd, 200, mime_type(path), body);
+        close_socket(client_fd);
+        return;
+    }
+#endif
 
     bool ok = false;
     std::string content = read_file(web_root_ + path, ok);

@@ -10,6 +10,7 @@
 #include <windows.h>
 #include <audioclient.h>
 #include <avrt.h>
+#include <cfgmgr32.h>
 #include <functiondiscoverykeys_devpkey.h>
 #include <initguid.h>
 #include <ks.h>
@@ -18,15 +19,20 @@
 #include <objbase.h>
 #include <propsys.h>
 
+#ifdef _MSC_VER
 #pragma comment(lib, "ole32.lib")
 #pragma comment(lib, "uuid.lib")
 #pragma comment(lib, "avrt.lib")
+#pragma comment(lib, "cfgmgr32.lib")
+#endif
 
 #include "wasapi_backend.hpp"
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstring>
+#include <iostream>
 #include <sstream>
 
 #include "json.hpp"
@@ -130,14 +136,86 @@ std::string get_device_id(IMMDevice* dev) {
     return id;
 }
 
-SinkKind classify_wasapi_kind(const std::string& friendly_name, const std::string& iface_desc) {
+struct PnpBusInfo {
+    std::vector<std::string> parent_ids;
+};
+
+PnpBusInfo query_endpoint_pnp_parents(const std::string& mmdevice_id) {
+    PnpBusInfo info;
+    if (mmdevice_id.empty()) return info;
+
+    std::wstring inst_id = L"SWD\\MMDEVAPI\\" + utf8_to_wide(mmdevice_id);
+    DEVINST devinst = 0;
+    if (CM_Locate_DevNodeW(&devinst, inst_id.data(), CM_LOCATE_DEVNODE_NORMAL) != CR_SUCCESS) {
+        return info;
+    }
+
+    DEVINST cur = devinst;
+    for (int depth = 0; depth < 3; ++depth) {
+        DEVINST parent = 0;
+        if (CM_Get_Parent(&parent, cur, 0) != CR_SUCCESS) break;
+
+        ULONG len = 0;
+        if (CM_Get_Device_ID_Size(&len, parent, 0) != CR_SUCCESS || len == 0) break;
+        std::wstring buf(static_cast<size_t>(len) + 1, L'\0');
+        if (CM_Get_Device_IDW(parent, buf.data(), len + 1, 0) != CR_SUCCESS) break;
+
+        std::string id_str = to_lower(wide_to_utf8(buf.c_str()));
+        if (id_str.empty() || id_str.rfind("htree\\root", 0) == 0) break;
+        info.parent_ids.push_back(std::move(id_str));
+        cur = parent;
+    }
+    return info;
+}
+
+SinkKind classify_wasapi_kind(
+    const std::string& friendly_name,
+    const std::string& iface_desc,
+    const PnpBusInfo& pnp,
+    std::string& out_codec
+) {
+    out_codec.clear();
     const std::string combined = to_lower(friendly_name + " " + iface_desc);
+
+    // 1. Prefer real Windows PnP parent enumerator / bus IDs over fragile name guesses.
+    for (const auto& pid : pnp.parent_ids) {
+        if (pid.rfind("bthenum\\", 0) == 0 ||
+            pid.rfind("bthhfenum\\", 0) == 0 ||
+            pid.rfind("bthle", 0) == 0 ||
+            pid.rfind("bth\\", 0) == 0) {
+            if (pid.find("0000110b") != std::string::npos) {
+                out_codec = "a2dp";
+            } else if (pid.rfind("bthhfenum\\", 0) == 0 || pid.find("0000111e") != std::string::npos) {
+                out_codec = "hfp";
+            } else if (pid.rfind("bthle", 0) == 0) {
+                out_codec = "le";
+            }
+            return SinkKind::Bluetooth;
+        }
+    }
+
     if (combined.find("vb-audio") != std::string::npos ||
         combined.find("cable input") != std::string::npos ||
         combined.find("voicemeeter") != std::string::npos ||
+        combined.find("steam streaming") != std::string::npos ||
         combined.find("virtual") != std::string::npos) {
         return SinkKind::Virtual;
     }
+
+    if (!pnp.parent_ids.empty()) {
+        const auto& immediate = pnp.parent_ids.front();
+        if (immediate.rfind("root\\", 0) == 0) {
+            return SinkKind::Virtual;
+        }
+        if (immediate.rfind("usb\\", 0) == 0) {
+            return SinkKind::Usb;
+        }
+        if (immediate.rfind("display\\", 0) == 0) {
+            return SinkKind::Hdmi;
+        }
+    }
+
+    // 2. Name/interface fallback (HDMI/DP over HDAUDIO, USB, BT if PnP lookup failed).
     if (combined.find("bluetooth") != std::string::npos ||
         combined.find("airpods") != std::string::npos ||
         combined.find("earbuds") != std::string::npos ||
@@ -264,12 +342,16 @@ bool WasapiEngine::refresh_devices() {
         std::string iface = get_device_property_string(dev.get(), PKEY_DeviceInterface_FriendlyName);
         if (friendly.empty()) friendly = iface.empty() ? id : iface;
 
+        const PnpBusInfo pnp = query_endpoint_pnp_parents(id);
+        std::string bt_codec;
+
         AudioSink sink;
         sink.node_id = static_cast<int>(i);
         sink.serial = static_cast<int>(i);
         sink.name = id;
         sink.description = friendly;
-        sink.kind = classify_wasapi_kind(friendly, iface);
+        sink.kind = classify_wasapi_kind(friendly, iface, pnp, bt_codec);
+        sink.codec = std::move(bt_codec);
         sink.is_virtual = (sink.kind == SinkKind::Virtual);
         sink.is_default = (id == default_id);
         sink.channels = 2;
@@ -421,28 +503,40 @@ void WasapiEngine::capture_thread_loop(std::string capture_endpoint_id) {
     HANDLE mmcss = AvSetMmThreadCharacteristicsW(L"Pro Audio", &task_idx);
 
     ComPtr<IMMDeviceEnumerator> enumerator;
-    if (FAILED(CoCreateInstance(
-            __uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL,
-            __uuidof(IMMDeviceEnumerator), reinterpret_cast<void**>(enumerator.put())))) {
+    HRESULT hr = CoCreateInstance(
+        __uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL,
+        __uuidof(IMMDeviceEnumerator), reinterpret_cast<void**>(enumerator.put()));
+    if (FAILED(hr)) {
+        std::cerr << "[WASAPI capture] CoCreateInstance(MMDeviceEnumerator) failed: 0x"
+                  << std::hex << static_cast<unsigned long>(hr) << std::dec << std::endl;
         if (mmcss) AvRevertMmThreadCharacteristics(mmcss);
         return;
     }
 
     ComPtr<IMMDevice> dev;
     std::wstring wid = utf8_to_wide(capture_endpoint_id);
-    if (FAILED(enumerator->GetDevice(wid.c_str(), dev.put()))) {
+    hr = enumerator->GetDevice(wid.c_str(), dev.put());
+    if (FAILED(hr)) {
+        std::cerr << "[WASAPI capture] GetDevice failed: 0x"
+                  << std::hex << static_cast<unsigned long>(hr) << std::dec << std::endl;
         if (mmcss) AvRevertMmThreadCharacteristics(mmcss);
         return;
     }
 
     ComPtr<IAudioClient> client;
-    if (FAILED(dev->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr, reinterpret_cast<void**>(client.put())))) {
+    hr = dev->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr, reinterpret_cast<void**>(client.put()));
+    if (FAILED(hr)) {
+        std::cerr << "[WASAPI capture] Activate(IAudioClient) failed: 0x"
+                  << std::hex << static_cast<unsigned long>(hr) << std::dec << std::endl;
         if (mmcss) AvRevertMmThreadCharacteristics(mmcss);
         return;
     }
 
     WaveFormatGuard mix_fmt;
-    if (FAILED(client->GetMixFormat(&mix_fmt.ptr)) || !mix_fmt.ptr) {
+    hr = client->GetMixFormat(&mix_fmt.ptr);
+    if (FAILED(hr) || !mix_fmt.ptr) {
+        std::cerr << "[WASAPI capture] GetMixFormat failed: 0x"
+                  << std::hex << static_cast<unsigned long>(hr) << std::dec << std::endl;
         if (mmcss) AvRevertMmThreadCharacteristics(mmcss);
         return;
     }
@@ -451,33 +545,55 @@ void WasapiEngine::capture_thread_loop(std::string capture_endpoint_id) {
     uint32_t src_ch = 2;
     uint32_t src_rate = kDefaultSampleRate;
     if (!parse_wave_format(mix_fmt.ptr, src_fmt, src_ch, src_rate)) {
+        std::cerr << "[WASAPI capture] Unsupported mix format: tag=" << mix_fmt.ptr->wFormatTag
+                  << " ch=" << mix_fmt.ptr->nChannels
+                  << " rate=" << mix_fmt.ptr->nSamplesPerSec
+                  << " bits=" << mix_fmt.ptr->wBitsPerSample << std::endl;
         if (mmcss) AvRevertMmThreadCharacteristics(mmcss);
         return;
     }
 
-    const int latency_ms = get_preset(preset_key_).stream_latency_ms;
+    int latency_ms = 20;
+    size_t ping_block_frames = kDefaultBlockFrames;
+    {
+        std::lock_guard<std::mutex> lk(mu_);
+        const auto& preset = get_preset(preset_key_);
+        latency_ms = preset.stream_latency_ms;
+        ping_block_frames = preset.block_frames;
+    }
     const REFERENCE_TIME buffer_duration = static_cast<REFERENCE_TIME>(std::max(10, latency_ms)) * 10000;
-    if (FAILED(client->Initialize(
-            AUDCLNT_SHAREMODE_SHARED,
-            AUDCLNT_STREAMFLAGS_LOOPBACK,
-            buffer_duration,
-            0,
-            mix_fmt.ptr,
-            nullptr))) {
+    hr = client->Initialize(
+        AUDCLNT_SHAREMODE_SHARED,
+        AUDCLNT_STREAMFLAGS_LOOPBACK,
+        buffer_duration,
+        0,
+        mix_fmt.ptr,
+        nullptr);
+    if (FAILED(hr)) {
+        std::cerr << "[WASAPI capture] Initialize(loopback) failed: 0x"
+                  << std::hex << static_cast<unsigned long>(hr) << std::dec << std::endl;
         if (mmcss) AvRevertMmThreadCharacteristics(mmcss);
         return;
     }
 
     ComPtr<IAudioCaptureClient> cap_client;
-    if (FAILED(client->GetService(__uuidof(IAudioCaptureClient), reinterpret_cast<void**>(cap_client.put())))) {
+    hr = client->GetService(__uuidof(IAudioCaptureClient), reinterpret_cast<void**>(cap_client.put()));
+    if (FAILED(hr)) {
+        std::cerr << "[WASAPI capture] GetService(IAudioCaptureClient) failed: 0x"
+                  << std::hex << static_cast<unsigned long>(hr) << std::dec << std::endl;
         if (mmcss) AvRevertMmThreadCharacteristics(mmcss);
         return;
     }
 
-    if (FAILED(client->Start())) {
+    hr = client->Start();
+    if (FAILED(hr)) {
+        std::cerr << "[WASAPI capture] Start failed: 0x"
+                  << std::hex << static_cast<unsigned long>(hr) << std::dec << std::endl;
         if (mmcss) AvRevertMmThreadCharacteristics(mmcss);
         return;
     }
+    std::cerr << "[WASAPI capture] Started (" << src_rate << " Hz, " << src_ch << " ch, "
+              << mix_fmt.ptr->wBitsPerSample << "-bit, buf=" << latency_ms << " ms)" << std::endl;
 
     dsp::StereoResampler resampler(src_rate, kDefaultSampleRate);
     std::vector<float> stereo_raw;
@@ -489,7 +605,7 @@ void WasapiEngine::capture_thread_loop(std::string capture_endpoint_id) {
 
         if (packet_frames == 0) {
             if (ping_gen_.is_playing()) {
-                const size_t ping_frames = get_preset(preset_key_).block_frames;
+                const size_t ping_frames = ping_block_frames;
                 stereo_48k.assign(ping_frames * 2, 0.0f);
                 ping_gen_.mix_into_stereo(stereo_48k.data(), ping_frames);
 
@@ -577,28 +693,40 @@ void WasapiEngine::render_thread_loop(std::shared_ptr<OutputBranch> branch) {
     HANDLE mmcss = AvSetMmThreadCharacteristicsW(L"Pro Audio", &task_idx);
 
     ComPtr<IMMDeviceEnumerator> enumerator;
-    if (FAILED(CoCreateInstance(
-            __uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL,
-            __uuidof(IMMDeviceEnumerator), reinterpret_cast<void**>(enumerator.put())))) {
+    HRESULT hr = CoCreateInstance(
+        __uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL,
+        __uuidof(IMMDeviceEnumerator), reinterpret_cast<void**>(enumerator.put()));
+    if (FAILED(hr)) {
+        std::cerr << "[WASAPI render " << branch->description << "] CoCreateInstance failed: 0x"
+                  << std::hex << static_cast<unsigned long>(hr) << std::dec << std::endl;
         if (mmcss) AvRevertMmThreadCharacteristics(mmcss);
         return;
     }
 
     ComPtr<IMMDevice> dev;
     std::wstring wid = utf8_to_wide(branch->endpoint_id);
-    if (FAILED(enumerator->GetDevice(wid.c_str(), dev.put()))) {
+    hr = enumerator->GetDevice(wid.c_str(), dev.put());
+    if (FAILED(hr)) {
+        std::cerr << "[WASAPI render " << branch->description << "] GetDevice failed: 0x"
+                  << std::hex << static_cast<unsigned long>(hr) << std::dec << std::endl;
         if (mmcss) AvRevertMmThreadCharacteristics(mmcss);
         return;
     }
 
     ComPtr<IAudioClient> client;
-    if (FAILED(dev->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr, reinterpret_cast<void**>(client.put())))) {
+    hr = dev->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr, reinterpret_cast<void**>(client.put()));
+    if (FAILED(hr)) {
+        std::cerr << "[WASAPI render " << branch->description << "] Activate(IAudioClient) failed: 0x"
+                  << std::hex << static_cast<unsigned long>(hr) << std::dec << std::endl;
         if (mmcss) AvRevertMmThreadCharacteristics(mmcss);
         return;
     }
 
     WaveFormatGuard mix_fmt;
-    if (FAILED(client->GetMixFormat(&mix_fmt.ptr)) || !mix_fmt.ptr) {
+    hr = client->GetMixFormat(&mix_fmt.ptr);
+    if (FAILED(hr) || !mix_fmt.ptr) {
+        std::cerr << "[WASAPI render " << branch->description << "] GetMixFormat failed: 0x"
+                  << std::hex << static_cast<unsigned long>(hr) << std::dec << std::endl;
         if (mmcss) AvRevertMmThreadCharacteristics(mmcss);
         return;
     }
@@ -607,44 +735,70 @@ void WasapiEngine::render_thread_loop(std::shared_ptr<OutputBranch> branch) {
     uint32_t dst_ch = 2;
     uint32_t dst_rate = kDefaultSampleRate;
     if (!parse_wave_format(mix_fmt.ptr, dst_fmt, dst_ch, dst_rate)) {
+        std::cerr << "[WASAPI render " << branch->description << "] Unsupported mix format: tag="
+                  << mix_fmt.ptr->wFormatTag << " ch=" << mix_fmt.ptr->nChannels
+                  << " rate=" << mix_fmt.ptr->nSamplesPerSec
+                  << " bits=" << mix_fmt.ptr->wBitsPerSample << std::endl;
         if (mmcss) AvRevertMmThreadCharacteristics(mmcss);
         return;
     }
 
     EventGuard event(CreateEventW(nullptr, FALSE, FALSE, nullptr));
-    const int latency_ms = get_preset(preset_key_).stream_latency_ms;
+    int latency_ms = 20;
+    {
+        std::lock_guard<std::mutex> lk(mu_);
+        latency_ms = get_preset(preset_key_).stream_latency_ms;
+    }
     const REFERENCE_TIME buffer_duration = static_cast<REFERENCE_TIME>(std::max(10, latency_ms)) * 10000;
-    if (FAILED(client->Initialize(
-            AUDCLNT_SHAREMODE_SHARED,
-            AUDCLNT_STREAMFLAGS_EVENTCALLBACK,
-            buffer_duration,
-            0,
-            mix_fmt.ptr,
-            nullptr))) {
+    hr = client->Initialize(
+        AUDCLNT_SHAREMODE_SHARED,
+        AUDCLNT_STREAMFLAGS_EVENTCALLBACK,
+        buffer_duration,
+        0,
+        mix_fmt.ptr,
+        nullptr);
+    if (FAILED(hr)) {
+        std::cerr << "[WASAPI render " << branch->description << "] Initialize failed: 0x"
+                  << std::hex << static_cast<unsigned long>(hr) << std::dec << std::endl;
         if (mmcss) AvRevertMmThreadCharacteristics(mmcss);
         return;
     }
-    if (FAILED(client->SetEventHandle(event))) {
+    hr = client->SetEventHandle(event);
+    if (FAILED(hr)) {
+        std::cerr << "[WASAPI render " << branch->description << "] SetEventHandle failed: 0x"
+                  << std::hex << static_cast<unsigned long>(hr) << std::dec << std::endl;
         if (mmcss) AvRevertMmThreadCharacteristics(mmcss);
         return;
     }
 
     ComPtr<IAudioRenderClient> render_client;
-    if (FAILED(client->GetService(__uuidof(IAudioRenderClient), reinterpret_cast<void**>(render_client.put())))) {
+    hr = client->GetService(__uuidof(IAudioRenderClient), reinterpret_cast<void**>(render_client.put()));
+    if (FAILED(hr)) {
+        std::cerr << "[WASAPI render " << branch->description << "] GetService(IAudioRenderClient) failed: 0x"
+                  << std::hex << static_cast<unsigned long>(hr) << std::dec << std::endl;
         if (mmcss) AvRevertMmThreadCharacteristics(mmcss);
         return;
     }
 
     UINT32 buffer_frames = 0;
-    if (FAILED(client->GetBufferSize(&buffer_frames)) || buffer_frames == 0) {
+    hr = client->GetBufferSize(&buffer_frames);
+    if (FAILED(hr) || buffer_frames == 0) {
+        std::cerr << "[WASAPI render " << branch->description << "] GetBufferSize failed: 0x"
+                  << std::hex << static_cast<unsigned long>(hr) << std::dec << std::endl;
         if (mmcss) AvRevertMmThreadCharacteristics(mmcss);
         return;
     }
 
-    if (FAILED(client->Start())) {
+    hr = client->Start();
+    if (FAILED(hr)) {
+        std::cerr << "[WASAPI render " << branch->description << "] Start failed: 0x"
+                  << std::hex << static_cast<unsigned long>(hr) << std::dec << std::endl;
         if (mmcss) AvRevertMmThreadCharacteristics(mmcss);
         return;
     }
+    std::cerr << "[WASAPI render " << branch->description << "] Started (" << dst_rate << " Hz, "
+              << dst_ch << " ch, " << mix_fmt.ptr->wBitsPerSample << "-bit, buf=" << buffer_frames
+              << " frames)" << std::endl;
 
     dsp::StereoResampler resampler(kDefaultSampleRate, dst_rate);
     std::vector<float> in_48k;
@@ -828,13 +982,23 @@ DspTelemetry WasapiEngine::telemetry() const {
     t.master_peak_l = peak_l_.load(std::memory_order_relaxed);
     t.master_peak_r = peak_r_.load(std::memory_order_relaxed);
     t.sample_rate = kDefaultSampleRate;
+    std::lock_guard<std::mutex> lk(mu_);
     t.block_frames = get_preset(preset_key_).block_frames;
     return t;
 }
 
 std::string WasapiEngine::state_json() {
     std::lock_guard<std::mutex> lk(mu_);
-    const auto t = telemetry();
+    DspTelemetry t;
+    t.frames_processed = frames_processed_.load(std::memory_order_relaxed);
+    t.underruns = underruns_.load(std::memory_order_relaxed);
+    t.dropped_blocks = total_dropped_blocks_.load(std::memory_order_relaxed);
+    t.master_rms_l = rms_l_.load(std::memory_order_relaxed);
+    t.master_rms_r = rms_r_.load(std::memory_order_relaxed);
+    t.master_peak_l = peak_l_.load(std::memory_order_relaxed);
+    t.master_peak_r = peak_r_.load(std::memory_order_relaxed);
+    t.sample_rate = kDefaultSampleRate;
+    t.block_frames = get_preset(preset_key_).block_frames;
     std::ostringstream oss;
     oss << "{";
     oss << "\"available\":" << (wasapi_available_ ? "true" : "false") << ",";

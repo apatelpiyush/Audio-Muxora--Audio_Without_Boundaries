@@ -339,9 +339,17 @@
   $("auto-align-btn").addEventListener("click", async () => {
     try {
       const res = await api("/api/auto-align", "POST");
-      const count = Object.keys(res.delays || {}).length;
+      const vals = Object.values(res.delays || {});
+      const count = vals.length;
+      const maxDelay = count ? Math.max(...vals) : 0;
       await poll();
-      showToast(count ? `Auto-aligned ${count} device(s)` : "Enable devices first");
+      if (!count) {
+        showToast("Enable devices first");
+      } else if (maxDelay === 0) {
+        showToast("Already aligned (0 ms) — all enabled devices match");
+      } else {
+        showToast(`Auto-aligned ${count} device(s) (up to +${maxDelay} ms)`);
+      }
     } catch (err) {
       showToast(err.message);
     }
