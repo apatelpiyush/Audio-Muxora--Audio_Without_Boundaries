@@ -1,6 +1,12 @@
-# Audio-Muxora — Audio Without Boundaries
+<p align="center">
+  <img src="assets/logo.svg" alt="Audio-Muxora logo" width="96" height="96" />
+</p>
 
-Cross-platform, low-latency multi-device audio router built with a **C++20 real-time DSP engine** + clean **HTML/CSS/JS studio console UI** — running as a **standalone native WebView2 desktop app (`Audio-Muxora.exe`) on Windows** and via local studio console (`http://127.0.0.1:8787`) on Linux.
+<h1 align="center">Audio-Muxora — Audio Without Boundaries</h1>
+
+<p align="center">
+  Cross-platform, low-latency multi-device audio router built with a <strong>C++20 real-time DSP engine</strong> + clean <strong>HTML/CSS/JS studio console UI</strong> — running as a <strong>standalone native WebView2 desktop app (<code>Audio-Muxora.exe</code>) on Windows</strong> and via local studio console (<code>http://127.0.0.1:8787</code>) on Linux.
+</p>
 
 Route system audio simultaneously to **Bluetooth headphones, earbuds, USB DACs, wired speakers, and HDMI displays** with **live click-free millisecond delay compensation** and independent per-device volume/mute.
 
