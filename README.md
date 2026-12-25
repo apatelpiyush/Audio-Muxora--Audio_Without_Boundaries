@@ -1,136 +1,147 @@
 <p align="center">
-  <img src="assets/logo.png" alt="Audio-Muxora logo" width="96" height="96" />
+  <img src="assets/logo.png" width="108" alt="Audio-Muxora logo" />
 </p>
 
 <h1 align="center">Audio-Muxora — Audio Without Boundaries</h1>
 
 <p align="center">
-  Cross-platform, low-latency multi-device audio router built with a <strong>C++20 real-time DSP engine</strong> + clean <strong>HTML/CSS/JS studio console UI</strong> — running as a <strong>standalone native WebView2 desktop app (<code>Audio-Muxora.exe</code>) on Windows</strong> and via local studio console (<code>http://127.0.0.1:8787</code>) on Linux.
+  Play audio across multiple speakers, headphones, and earbuds at the same time — in sync, with no echo.<br />
+  Works on <strong>Linux</strong>, <strong>Windows</strong>, and <strong>Android</strong>.
 </p>
 
-Route system audio simultaneously to **Bluetooth headphones, earbuds, USB DACs, wired speakers, and HDMI displays** with **live click-free millisecond delay compensation** and independent per-device volume/mute.
+---
 
-## Highlights
-- **Zero external UI/framework deps:** Pure C++20 core + vanilla HTML5/CSS3/JS served directly from the compiled binary.
-- **Standalone Windows Desktop App (`v1.1.0`):**
-  - Single-file, statically linked **`Audio-Muxora.exe`** (~4.15 MB) — no console window, no browser tabs, no extra `web\` folder, no DLLs, no `PATH` setup
-  - Native **Microsoft Edge WebView2** window with dark title bar, custom studio waveform icon, and clean shutdown on close (uses built-in WebView2 loader — no `WebView2Loader.dll`)
-  - Embedded `web/` assets compiled straight into the binary via pure CMake (`cmake/embed_web.cmake`)
-  - Accurate **Windows PnP bus detection (`cfgmgr32`)** for Bluetooth (`BTHENUM` A2DP / `BTHHFENUM` HFP / `BTHLE`), USB, HDMI/DisplayPort, and Virtual devices so **Auto-Align** works reliably across any brand
-  - Optional `--server` / `--open` flags still supported for headless or browser mode
-- **Studio-Rack UI (`web/`):**
-  - Muted warm-charcoal acoustic theme with sharp architectural framing and **green/red** enable switches
-  - **Start Muxing / Stop Muxing** master control with live stereo VU/peak meter and real-time DSP telemetry
-  - **Hamburger menu (`☰`)** with **Home** mixer and a beginner-friendly **Guide** page
-  - **Unified 2-column device table** that expands row-by-row as you connect more devices
-  - Live **Auto-Align**, **Sync Ping**, latency presets (`Ultra-Low`, `Low`, `Balanced`, `Auto`), and `-5 / -1 / +1 / +5 ms` delay nudges
-- **Real-time C++20 DSP (`engine/audio_dsp.hpp`, `engine/audio_convert.hpp`):**
-  - Lock-free **SPSC ring buffer** per output branch (a stalled Bluetooth link never freezes wired speakers)
-  - Independent **0–1000 ms stereo delay lines** with **10 ms click-free crossfade** when dragging sliders live
-  - **~8 ms smoothed volume (0–150%) & mute ramps** (zero zipper noise)
-  - **`tanh` soft-clip limiter** above 0.92
-  - **3-pulse sync-ping click generator** mixed straight onto the master bus
-  - **Real-time stereo RMS + peak meters**
-  - **PCM16 / PCM24 / PCM32 / Float32 conversion, mono/5.1/7.1 downmix & 44.1 ↔ 48 kHz streaming linear resampler**
-- **Cross-platform embedded HTTP/JSON server (`engine/http_server.cpp`):** POSIX sockets on Linux, **Winsock2** on Windows.
+## Features
+- **Multi-Output Audio:** Send sound to Bluetooth headphones, earbuds, USB DACs, wired speakers, and HDMI outputs together.
+- **Zero-Echo Delay Sync (0–1000 ms):** Hold back faster devices smoothly with no pops or restarts so everything hits your ears together.
+- **Auto-Align + Sync Ping:** One-tap starting estimate, plus 3 crisp clicks so you can lock sync by ear.
+- **Independent Volume (0–150%) & Mute:** Soft limiter protects your speakers and ears above 100%.
+- **Latency Modes:** `Ultra-Low` (~10 ms), `Low` (~20 ms), `Balanced` (~40 ms), and `Auto`.
+- **Clean Studio-Rack UI:** Calm charcoal & amber theme, **green/red** enable switches, Home + Guide menu, and live stereo level meters.
+- **Lightweight & Dependency-Free:** Pure C++20 + HTML/CSS/JS on desktop; native Java + WebView APK (**~90 KB**) on Android.
 
 ---
 
-## Linux (Ubuntu / PipeWire)
+## Easy Install (No Coding Needed)
+
+Grab the latest files from the **[Releases page](https://github.com/apatelpiyush/Audio-Muxora--Audio_Without_Boundaries/releases)**:
+
+- **Windows 10 / 11:**
+  1. Download **`Audio-Muxora.exe`**.
+  2. Double-click to open *(no installer or extra files needed)*.
+  3. Toggle ON the devices you want → click **Start Muxing**.
+  > **Tip:** To control *every* speaker independently (including your laptop's built-in speakers), install the free **VB-Cable** driver and set **`CABLE Input`** as your Windows default playback device.
+
+- **Android (10+):**
+  1. Download **`Audio-Muxora.apk`** on your phone.
+  2. Tap it to install *(if asked, allow "Install unknown apps" for your browser/file manager)*.
+  3. Open **Audio-Muxora**, grant Audio/Bluetooth permissions, switch ON your devices, and tap **Start Muxing**.
+  > **Bluetooth note:** Most phones limit Classic Bluetooth to 1 active headset unless they support Dual Audio or LE Audio / Auracast (check **Menu → Guide → This Phone's Capabilities**).
+
+- **Linux (Ubuntu / PipeWire):**
+  Open a terminal and paste these 3 lines:
+  ```bash
+  git clone https://github.com/apatelpiyush/Audio-Muxora--Audio_Without_Boundaries.git
+  cd Audio-Muxora--Audio_Without_Boundaries
+  bash build_and_run.sh --open
+  ```
+  It builds automatically and opens `http://127.0.0.1:8787` in your browser.
+  > **Bluetooth note:** Most laptop Bluetooth chips allow **2 Bluetooth audio devices** at once in firmware. Mix those with wired/USB/HDMI speakers, or add a cheap USB Bluetooth dongle for 3–4+ BT devices.
+
+---
+
+## Verify Downloads (SHA-256)
+
+You can verify downloaded release files haven't been tampered with:
+
+| File | SHA-256 |
+| --- | --- |
+| `Audio-Muxora.apk` | `dc6a942485d483dcb29d36c478141ea7155c1fca3cd95eb734255ff0afa3ce41` |
+| `Audio-Muxora.exe` | `f481571120ab300b76736b9ea73fe083e0c1fe7de6c495ea1cea2d0c06bb1110` |
+
+**Android APK signing certificate:**
+- **Signer DN:** `CN=Audio-Muxora, O=Piyush, C=IN`
+- **Certificate SHA-256:** `2662fcae7de4b3ea895b07f7cccfcf2312cc13f71121e114717a016c11799691`
 
 ```bash
-cd "/home/piyush-a-patel/Windows/Piyush/Projects/[C,C++]/Audio-Muxora"
-
-# Build & run C++20 DSP tests
-make && make test
-
-# Build & launch Web UI in your browser (or use: bash build_and_run.sh --open)
-./build_and_run.sh --open
+# Linux / macOS
+sha256sum Audio-Muxora.apk
+apksigner verify --print-certs Audio-Muxora.apk
 ```
-
-1. Toggle ON the devices you want in the **Connected Output Devices** table.
-2. Click **Start Muxing**.
-3. Play audio. If two devices echo, click **Auto-Align**, then **Sync Ping**, and nudge the faster device's **Delay** slider until the double-click snaps into one crisp click.
-4. Click **Stop Muxing** (or press `Ctrl+C`) to cleanly restore your previous default output.
-
-> **Bluetooth limit note:** Most built-in laptop Bluetooth chips cap Classic A2DP audio at **2 simultaneous Bluetooth devices** in firmware. You can mix those 2 with wired/USB/HDMI right away, or plug in a second cheap USB Bluetooth dongle to run 3–4+ BT devices at once.
+```powershell
+# Windows (PowerShell)
+Get-FileHash Audio-Muxora.exe -Algorithm SHA256
+```
 
 ---
 
-## Windows 10 / 11 (WASAPI Standalone App)
+## How to Use (3 Steps)
+1. Switch **ON** (green) every speaker or headphone you want to use.
+2. Click **Start Muxing**.
+3. Play any music or video. If you hear an echo, tap **Auto-Align**, then **Sync Ping**, and nudge the faster device's **Delay** slider until the double-click snaps into one crisp click.
 
-### Download & Run (No Build Needed)
-Download **`Audio-Muxora.exe`** from the [**v1.1.0 GitHub Release**](https://github.com/apatelpiyush/Audio-Muxora--Audio_Without_Boundaries/releases/tag/v1.1.0) and double-click it.
-- Built-in **Microsoft Edge WebView2 Runtime** is required (preinstalled on Windows 11).
-- No extra DLLs, no `web\` folder, and no console window — closing the window cleanly stops the audio engine.
-- Optional CLI flags: `Audio-Muxora.exe --open` (open in browser) or `Audio-Muxora.exe --server` (headless API server).
+---
 
-### Build From Source
-Requires **CMake** and either **MinGW-w64** (`C:\mingw64\bin` auto-detected by `build_windows.bat`) or **Visual Studio Build Tools (MSVC C++20)**. WebView2 & `webview` 0.12.0 headers are bundled under `third_party/`.
+## Build from Source (For Developers)
 
-#### One-click build & run
-```bat
-build_windows.bat
+```bash
+git clone https://github.com/apatelpiyush/Audio-Muxora--Audio_Without_Boundaries.git
+cd Audio-Muxora--Audio_Without_Boundaries
 ```
 
-#### Or build manually with CMake (MinGW-w64 + Ninja)
+### Linux (requires `g++` C++20 + PipeWire)
+```bash
+make && make test          # Build engine & run C++20 DSP unit tests (7/7)
+./build_and_run.sh --open  # Build & launch Web UI
+```
+
+### Windows (requires CMake + MinGW-w64 or Visual Studio Build Tools)
+Run `build_windows.bat` or build manually:
 ```bat
-set PATH=C:\mingw64\bin;%PATH%
-cmake -B build\win -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_RC_COMPILER=C:/mingw64/bin/windres.exe
+cmake -B build\win -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build\win
 build\win\test_dsp.exe
 build\win\Audio-Muxora.exe
 ```
+Produces a standalone statically linked `Audio-Muxora.exe` (~4.2 MB, embedded WebView2 UI, no external DLLs).
 
-#### Or build with Visual Studio (MSVC)
-```bat
-cmake -B build\win -DCMAKE_BUILD_TYPE=Release
-cmake --build build\win --config Release
-build\win\Release\test_dsp.exe
-build\win\Release\Audio-Muxora.exe
+### Android (requires Java 11+ & Android SDK 34 build-tools)
+```bash
+bash android/build_apk.sh
+adb install -r build/android/Audio-Muxora.apk
 ```
-
-### Windows Loopback Tip (Preventing Feedback)
-- **Without a virtual cable:** Audio-Muxora captures your Windows default playback endpoint in **WASAPI loopback mode** and routes it to all *other* enabled outputs (e.g. Bluetooth headphones + laptop speakers). To prevent infinite feedback, it automatically skips routing back into the exact endpoint being captured (so if your 3.5mm external speaker shows as `Headphones (Realtek(R) Audio)` and is set as Default, it continues playing directly from Windows while Audio-Muxora clones to other outputs).
-- **To route to ALL speakers including your default one (full independent volume/mute/delay):** Install a free virtual audio cable (like **VB-Cable**) and set **`CABLE Input`** as your Windows default playback device. Audio-Muxora automatically detects it as a clean virtual capture source so every physical output can be toggled freely.
+Produces a signed ~90 KB APK (`build/android/Audio-Muxora.apk`).
 
 ---
 
 ## Architecture
 
 ```text
-  Linux:   PipeWire virtual sink (pw-record / pw-play) ─┐
-  Windows: WASAPI loopback + per-device MMCSS threads  ─┤
-                                                        ▼
-                        ┌─────────────────────────────────────┐
-                        │       C++20 Real-Time Engine        │
-                        │  • PCM Normalize + Resampler        │
-                        │  • Sync Ping Mixer + RMS/Peak       │
-                        │  • Per-Device DelayLine + Limiter   │
-                        │  • HTTP/JSON API (127.0.0.1:8787)   │◄──► HTML/CSS/JS Studio UI
-                        └─────────────────────────────────────┘     (WebView2 app on Windows)
+  Linux:    PipeWire virtual sink (pw-record / pw-play)  ─┐
+  Windows:  WASAPI loopback + MMCSS Pro Audio threads    ─┼─► Real-Time DSP Core
+  Android:  AudioPlaybackCapture + AudioTrack routing    ─┘   • Delay Lines (0–1000 ms, 10 ms crossfade)
+                                                              • Gain/Mute Ramps + tanh Soft Limiter
+                                                              • 3-Pulse Sync Ping + RMS/Peak Metering
+                                                              • Studio-Rack UI (Web / WebView2 / Android)
 ```
 
 | Path | Responsibility |
 | --- | --- |
 | `engine/engine.hpp` | Cross-platform `IAudioEngine` interface |
 | `engine/audio_dsp.hpp` | Lock-free SPSC ring buffer, delay line, gain ramp, limiter, sync ping, meter |
-| `engine/audio_convert.hpp` | Float32 / Int16 / Int24 / Int32 converter, downmixer, streaming linear resampler |
-| `engine/pipewire_backend.*` | Linux PipeWire backend (kept separate from Windows) |
-| `engine/wasapi_backend.*` | Windows WASAPI loopback + per-device Pro Audio render threads + PnP bus detection |
-| `engine/desktop_app_win.*` | Windows-only native WebView2 desktop window & dark chrome/icon integration |
-| `engine/http_server.*` | Cross-platform HTTP/1.1 server (POSIX sockets / Winsock2) with optional embedded assets |
-| `cmake/embed_web.cmake` | Pure CMake generator embedding `web/` assets into `Audio-Muxora.exe` |
-| `windows/` | Windows app icon (`app.ico`) and resource script (`app.rc`) |
-| `third_party/` | Bundled Windows headers (`webview` 0.12.0 + `Microsoft.Web.WebView2`) |
-| `web/` | Studio-rack UI (`index.html`, `style.css`, `app.js`) with Home + Guide pages |
-| `tests/test_dsp.cpp` | C++20 unit tests (always-active `CHECK` assertions in Debug & Release) |
-| `CMakeLists.txt` / `build_windows.bat` | Windows standalone & cross-platform build scripts |
-| `Makefile` / `build_and_run.sh` | Fast Linux build & launch scripts |
+| `engine/audio_convert.hpp` | Float32 / Int16 / Int24 / Int32 converter, downmixer, 44.1 ↔ 48 kHz resampler |
+| `engine/pipewire_backend.*` | Linux PipeWire backend |
+| `engine/wasapi_backend.*` | Windows WASAPI loopback + PnP Bluetooth detection |
+| `engine/desktop_app_win.*` | Standalone Windows WebView2 window wrapper |
+| `engine/http_server.*` | Cross-platform HTTP/1.1 server (POSIX / Winsock2) + embedded asset serving |
+| `web/` | Desktop studio-rack UI (2-column device table, Home + Guide) |
+| `android/` | Standalone Android app (`MuxEngine`, `MuxService`, `MainActivity`, 1-col UI, `build_apk.sh`) |
+| `tests/test_dsp.cpp` | C++20 unit tests (`CHECK()` macro, always active in Release mode) |
+
+---
 
 ## Roadmap
-- [x] **v1.0**: Linux PipeWire + C++20 DSP core + HTML/CSS/JS studio UI
-- [x] **v1.0.1**: Studio-rack 2-column UI & beginner-friendly Guide page
-- [x] **v1.1.0**: Standalone single-file Windows app (`Audio-Muxora.exe` via WebView2 + embedded `web/` + static link + icon), Windows PnP Bluetooth/USB/HDMI detection for Auto-Align, WASAPI thread-safety/diagnostics, Release-safe DSP tests, and idle sync-ping fix
-- [ ] **v1.2**: Persistent config across restarts & adaptive clock-drift compensation
-- [ ] **v2.0**: Phones (LE Audio / Auracast + local Wi-Fi Opus broadcast room)
+- [x] **v1.0**: Linux PipeWire + C++20 DSP core + studio UI
+- [x] **v1.1**: Windows WASAPI + standalone WebView2 `Audio-Muxora.exe` + PnP BT detection
+- [x] **v1.2**: Standalone Android APK (1-col UI, left drawer, anti-echo, A2DP standby & LE Audio/Auracast detection)
+- [ ] **Future spin-off (`INTRAConnect`)**: Cross-device Wi-Fi / Hotspot audio sync mesh across unlimited phones and laptops (zero Bluetooth limits, zero root)

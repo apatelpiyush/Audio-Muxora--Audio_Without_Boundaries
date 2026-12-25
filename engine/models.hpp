@@ -98,7 +98,7 @@ inline const std::vector<LatencyPreset>& latency_presets() {
         {"ultra", "Ultra-Low", "~10 ms buffer (quantum 128) — best for wired/USB", 10, 128, 128},
         {"low", "Low", "~20 ms buffer (quantum 256) — great default for mixed setups", 20, 256, 256},
         {"balanced", "Balanced", "~40 ms buffer (quantum 512) — solid for multi-Bluetooth", 40, 512, 512},
-        {"auto", "Auto", "PipeWire manages buffer size automatically", 30, 0, 256},
+        {"auto", "Auto", "OS manages buffer size automatically", 30, 0, 256},
     };
     return kPresets;
 }
