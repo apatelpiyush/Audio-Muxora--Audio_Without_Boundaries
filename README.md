@@ -145,3 +145,15 @@ Produces a signed ~90 KB APK (`build/android/Audio-Muxora.apk`).
 - [x] **v1.1**: Windows WASAPI + standalone WebView2 `Audio-Muxora.exe` + PnP BT detection
 - [x] **v1.2**: Standalone Android APK (1-col UI, left drawer, anti-echo, A2DP standby & LE Audio/Auracast detection)
 - [ ] **Future spin-off (`INTRAConnect`)**: Cross-device Wi-Fi / Hotspot audio sync mesh across unlimited phones and laptops (zero Bluetooth limits, zero root)
+
+---
+
+## License
+
+Licensed under the **[GNU General Public License v3.0 (GPL-3.0)](LICENSE)** — Copyright (C) 2026 **Piyush A Patel** ([@apatelpiyush](https://github.com/apatelpiyush)).
+
+- **Free to use, study, share, and modify** for any purpose.
+- **Attribution required:** Keep the original copyright notice and credit/tag **Piyush A Patel (`@apatelpiyush`)**.
+- **Same license (copyleft):** Any modified or derivative version you distribute **must** also be licensed under **GPL-3.0** with source code included.
+
+*Third-party notices: `third_party/webview/webview/webview.h` is licensed under the MIT License (see `third_party/webview/webview/LICENSE`), and `third_party/webview2/` contains Microsoft WebView2 SDK headers under their respective license terms.*
